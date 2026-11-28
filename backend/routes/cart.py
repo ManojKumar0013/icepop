@@ -1,7 +1,7 @@
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -34,6 +34,7 @@ async def set_language(body: LanguageIn, user: User = Depends(require_user), db:
 
 
 class QuoteIn(CartIn):
+    box_size: Optional[Literal[6, 12]] = None
     coupon_code: Optional[str] = Field(None, max_length=30)
     fulfilment_type: Literal["delivery", "pickup"] = "delivery"
     pincode: Optional[str] = Field(None, max_length=6)
@@ -41,12 +42,18 @@ class QuoteIn(CartIn):
     tip_paise: int = Field(0, ge=0, le=10000)
     referral_code: Optional[str] = Field(None, max_length=20)
 
+    @model_validator(mode="after")
+    def require_full_box(self):
+        if self.box_size is not None and sum(item.quantity for item in self.items) != self.box_size:
+            raise ValueError(f"Fill all {self.box_size} slots before checking out this box.")
+        return self
+
 
 @router.post("/cart/quote")
 async def quote(body: QuoteIn, user: Optional[User] = Depends(get_optional_user), db: AsyncSession = Depends(get_db)):
     q = await build_quote(db, user, body.items, body.coupon_code, body.fulfilment_type, body.pincode,
                           use_reward=body.use_loyalty_reward, tip_paise=body.tip_paise,
-                          referral_code=body.referral_code)
+                          referral_code=body.referral_code, box_size=body.box_size)
     return public_quote(q)
 
 

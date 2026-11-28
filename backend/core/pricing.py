@@ -72,9 +72,28 @@ async def _coupon_discount(db, code, user, lines, lock) -> tuple[Optional[dict],
             "amount": amount, "alloc": []}, None
 
 
+def custom_box_offer(size: int, lines: list, subtotal: int) -> Optional[dict]:
+    if size not in (6, 12) or sum(line["quantity"] for line in lines) != size or subtotal <= 0:
+        return None
+    percent, cap = (15, 2000) if size == 6 else (20, 5000)
+    savings = min(cap, subtotal * percent // 100)
+    # Allocate whole paise proportionally, including the rounding remainder.
+    running_total = allocated = 0
+    shares = {}
+    for line in lines:
+        running_total += line["line_total_paise"]
+        target = running_total * savings // subtotal
+        shares[line["variant_id"]] = target - allocated
+        allocated = target
+    return {"kind": "box", "code": f"box_{size}", "label": f"{size}-pack box savings",
+            "amount": savings, "alloc": [], "line_discounts": shares,
+            "consumed": {line["variant_id"]: line["quantity"] for line in lines}}
+
+
 async def build_quote(db: AsyncSession, user: Optional[User], items: list, coupon_code: Optional[str],
                       fulfilment_type: str, pincode: Optional[str], lock: bool = False,
-                      use_reward: bool = False, tip_paise: int = 0, referral_code: Optional[str] = None) -> dict:
+                      use_reward: bool = False, tip_paise: int = 0, referral_code: Optional[str] = None,
+                      box_size: Optional[int] = None) -> dict:
     errors, notes = [], []
     settings = await get_settings(db)
     promos = {p.code: p for p in (await db.execute(select(Promotion))).scalars()}
@@ -233,6 +252,12 @@ async def build_quote(db: AsyncSession, user: Optional[User], items: list, coupo
         others = [c["label"] for c in promo_cands if c is not best]
         if others:
             notes.append(f"Only one parlour promotion can be used per order — applied {best['label']}.")
+
+    # A complete custom box competes with other item promotions.
+    if box_size is not None and not errors:
+        box_offer = custom_box_offer(box_size, lines, subtotal)
+        if box_offer and box_offer["amount"] > sum(c["amount"] for c in applied):
+            applied = [box_offer]
 
     # Add customer's applied coupon or friend referral code
     applied.extend(code_cands)
