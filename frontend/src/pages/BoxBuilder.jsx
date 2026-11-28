@@ -140,7 +140,7 @@ export default function BoxBuilder() {
 
   // Box slot capacity
   const capacity = boxSize;
-  const isFull = selectedPops.length >= capacity;
+  const isFull = selectedPops.length === capacity;
   const remainingSlots = Math.max(0, capacity - selectedPops.length);
 
   // Grouped selected items for calculating totals
@@ -158,15 +158,15 @@ export default function BoxBuilder() {
 
   // Box Pricing calculation
   const subtotalPaise = useMemo(() => {
-    return selectedPops.reduce((sum, item) => sum + (item.variant?.price_paise || 2000), 0);
+    return selectedPops.reduce((sum, item) => sum + item.variant.price_paise, 0);
   }, [selectedPops]);
 
   // Box Discount: special perk for building a box
   const boxSavingsPaise = useMemo(() => {
-    if (selectedPops.length === 0) return 0;
-    // Bundle discount: ₹20 savings on 6-pack, ₹50 on 12-pack
-    return boxSize === 6 ? Math.min(2000, Math.floor(subtotalPaise * 0.15)) : Math.min(5000, Math.floor(subtotalPaise * 0.20));
-  }, [selectedPops.length, boxSize, subtotalPaise]);
+    if (!isFull) return 0;
+    // Savings are capped at ₹20 for six pops and ₹50 for twelve.
+    return boxSize === 6 ? Math.min(2000, Math.floor(subtotalPaise * 15 / 100)) : Math.min(5000, Math.floor(subtotalPaise * 20 / 100));
+  }, [isFull, boxSize, subtotalPaise]);
 
   const finalBoxPricePaise = Math.max(0, subtotalPaise - boxSavingsPaise);
 
@@ -178,7 +178,7 @@ export default function BoxBuilder() {
       });
       return;
     }
-    setSelectedPops((prev) => [...prev, item]);
+    setSelectedPops((prev) => prev.length < capacity ? [...prev, item] : prev);
     toast.success(`Added ${item.product.name} to slot #${selectedPops.length + 1}`);
   };
 
@@ -220,22 +220,19 @@ export default function BoxBuilder() {
       additions.push(pick);
     }
 
-    setSelectedPops((prev) => [...prev, ...additions]);
+    setSelectedPops((prev) => [...prev, ...additions].slice(0, capacity));
     toast.success(`Auto-filled ${needed} delicious popular popsicles!`);
   };
 
   // Add Custom Box to Regular Cart
   const handleAddToCart = () => {
-    if (selectedPops.length === 0) {
-      toast.error("Please add at least 1 ice pop to your box!");
-      return;
-    }
+    if (!isFull) return;
     const cartLines = groupedSelected.map((g) => ({
       variant_id: g.variant.id,
       quantity: g.count,
     }));
     addMany(cartLines);
-    toast.success(`🎉 Custom ${boxSize}-Pack Box (${selectedPops.length} pops) added to Cart!`, {
+    toast.success(`${boxSize} pops added to your regular cart`, {
       action: {
         label: "View Cart",
         onClick: () => navigate("/cart"),
@@ -245,22 +242,14 @@ export default function BoxBuilder() {
 
   // Open 1-Click Express Razorpay Checkout Modal
   const handleStartExpressCheckout = () => {
-    if (selectedPops.length === 0) {
-      toast.error("Please add at least 1 ice pop to your box!");
-      return;
-    }
-    if (selectedPops.length < capacity) {
-      const confirmIncomplete = window.confirm(
-        `Your box has ${selectedPops.length} of ${capacity} pops. Would you like to proceed with ${selectedPops.length} pops? (Tip: You can click 'Surprise Me' to fill all slots!)`
-      );
-      if (!confirmIncomplete) return;
-    }
+    if (!isFull) return;
     setShowCheckoutModal(true);
   };
 
   // Execute Razorpay Test Mode Order Submission
   const executeRazorpayOrder = async (e) => {
     e.preventDefault();
+    if (!isFull || submittingOrder) return;
     if (!contact.name.trim()) return toast.error("Please enter your name");
     if (!contact.phone.trim() || contact.phone.replace(/\D/g, "").length < 10) {
       return toast.error("Please enter a valid 10-digit mobile number");
@@ -279,6 +268,7 @@ export default function BoxBuilder() {
 
       const orderPayload = {
         items: orderLines,
+        box_size: boxSize,
         fulfilment_type: fulfilment,
         customer_name: contact.name.trim(),
         customer_phone: contact.phone.trim(),
@@ -585,19 +575,25 @@ export default function BoxBuilder() {
                 <span className="uppercase text-[10px] bg-sky-200/60 px-2 py-0.5 rounded-md">FREE</span>
               </div>
               <div className="pt-2 border-t border-choco/10 flex justify-between items-baseline">
-                <span className="font-display font-extrabold text-choco">Total Box Price</span>
+                <span className="font-display font-extrabold text-choco">Box items total</span>
                 <span className="font-display text-2xl font-black text-choco">
                   {inr(finalBoxPricePaise)}
                 </span>
               </div>
             </div>
 
+            <p className="mt-3 text-sm text-muted-foreground" aria-live="polite">
+              {isFull
+                ? "Your box is full. Use express checkout for box pricing. The regular cart prices pops individually."
+                : `Add ${remainingSlots} more ${remainingSlots === 1 ? "pop" : "pops"} to complete your ${boxSize}-pack and unlock box pricing.`}
+            </p>
+
             {/* Action Buttons */}
             <div className="mt-5 space-y-2.5">
               <button
                 type="button"
                 onClick={handleStartExpressCheckout}
-                disabled={selectedPops.length === 0}
+                disabled={!isFull}
                 className="w-full flex items-center justify-center gap-2 rounded-2xl bg-strawberry py-3.5 px-4 font-display font-extrabold text-white shadow-md hover:bg-strawberry/90 active:scale-[0.99] disabled:opacity-50 disabled:pointer-events-none transition-all"
               >
                 <Zap className="h-4 w-4 fill-white" />
@@ -607,11 +603,11 @@ export default function BoxBuilder() {
               <button
                 type="button"
                 onClick={handleAddToCart}
-                disabled={selectedPops.length === 0}
+                disabled={!isFull}
                 className="w-full flex items-center justify-center gap-2 rounded-2xl border-2 border-choco bg-white py-3 px-4 font-bold text-choco hover:bg-choco hover:text-cream active:scale-[0.99] disabled:opacity-50 disabled:pointer-events-none transition-all text-sm"
               >
                 <ShoppingBag className="h-4 w-4" />
-                <span>Add Custom Box to Cart</span>
+                <span>Add pops to regular cart</span>
               </button>
             </div>
           </div>
@@ -951,14 +947,14 @@ export default function BoxBuilder() {
             {/* Submit button */}
             <button
               type="submit"
-              disabled={submittingOrder}
+              disabled={!isFull || submittingOrder}
               className="w-full flex items-center justify-center gap-2 rounded-2xl bg-choco py-3.5 px-4 font-display font-extrabold text-cream shadow-lg hover:bg-strawberry active:scale-[0.99] disabled:opacity-50 transition-all text-sm"
             >
               <Zap className="h-4 w-4 fill-cream" />
               <span>
                 {submittingOrder
                   ? "Launching Razorpay Test Checkout..."
-                  : `Pay ${inr(finalBoxPricePaise + (fulfilment === "delivery" ? riderTipPaise : 0))} via Razorpay Test Mode`}
+                  : "Review final amount in Razorpay"}
               </span>
             </button>
           </form>

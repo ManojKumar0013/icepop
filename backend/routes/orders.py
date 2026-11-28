@@ -190,7 +190,8 @@ async def place_order(body: OrderIn, background: BackgroundTasks, response: Resp
     use_wallet = body.use_wallet or is_direct_wallet
 
     q = await build_quote(db, user, body.items, body.coupon_code, body.fulfilment_type, body.pincode, lock=True,
-                          use_reward=body.use_loyalty_reward, tip_paise=body.tip_paise, referral_code=body.referral_code)
+                          use_reward=body.use_loyalty_reward, tip_paise=body.tip_paise,
+                          referral_code=body.referral_code, box_size=body.box_size)
     if q["errors"]:
         await db.rollback()
         raise HTTPException(status_code=400, detail=q["errors"][0])
@@ -276,7 +277,7 @@ async def place_order(body: OrderIn, background: BackgroundTasks, response: Resp
     for cand in q["_applied"]:
         if cand["kind"] == "coupon":
             db.add(CouponRedemption(coupon_id=cand["coupon_id"], user_id=user.id, order_id=order.id, discount_paise=cand["amount"]))
-        else:
+        elif cand["kind"] in ("promotion", "loyalty"):
             db.add(PromotionRedemption(promotion_id=cand["promotion_id"], user_id=user.id, order_id=order.id,
                                        discount_paise=cand["amount"],
                                        once_key=first_order_key(user.id) if cand["code"] == "first_order" else None))
