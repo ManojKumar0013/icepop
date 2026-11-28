@@ -11,6 +11,7 @@ import { PAYMENT_LABELS, STATUS_STYLES, istDateTime } from "@/lib/format";
 import { ReorderButton } from "@/components/site/ReorderButton";
 import { PaidTick, PayOnline } from "@/components/site/PayOnline";
 import { RateOrder } from "@/components/site/Reviews";
+import { OrderConfirmation } from "@/components/site/OrderConfirmation";
 import { ScratchCard } from "@/components/site/ScratchCard";
 import { useLang } from "@/context/LangContext";
 
@@ -67,7 +68,10 @@ export default function OrderDetail() {
   return (
     <div className="mx-auto max-w-5xl px-4 py-10 sm:px-6 lg:px-8" data-testid="order-detail-page">
       <Link to="/orders" className="mb-6 inline-flex items-center gap-2 text-sm font-semibold hover:text-strawberry"><ArrowLeft className="h-4 w-4" />My orders</Link>
-      {params.get("placed") && o.payment_method !== "online" && (
+      {o.order_number === number && (
+        <OrderConfirmation key={number} lang={lang} order={o} justPlaced={params.get("placed") === "1"} />
+      )}
+      {params.get("placed") && !["online", "wallet"].includes(o.payment_method) && (
         <div data-testid="order-placed-banner" className="rise mb-6 flex items-center gap-4 rounded-3xl bg-gradient-to-r from-pink-light to-pink p-6">
           <PartyPopper className="h-8 w-8 shrink-0" />
           <div><p className="font-display text-xl font-extrabold">{t("Thank you! Your order is in.")}</p><p className="text-sm">{t("The shop will confirm it shortly. This page updates automatically.")}</p></div>

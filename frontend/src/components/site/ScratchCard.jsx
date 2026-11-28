@@ -34,8 +34,8 @@ export function ScratchCard({ orderNumber, onClaimed }) {
         setEligible(true);
         if (data.reward_type) {
           setRewardType(data.reward_type);
-          setRewardTitle(data.title || "₹5 Cashback");
-          setAmountPaise(data.amount_paise || 500);
+          setRewardTitle(data.title || "");
+          setAmountPaise(data.amount_paise ?? 0);
           setCouponCode(data.coupon_code || "");
           setStamps(data.stamps || 0);
         }
@@ -100,7 +100,7 @@ export function ScratchCard({ orderNumber, onClaimed }) {
 
     ctx.fillStyle = "#92400E";
     ctx.font = "600 11px Outfit, sans-serif";
-    ctx.fillText("🪙 Win ₹5–₹10, Free Delivery, or +2 Stamps", w / 2, h / 2 + 14);
+    ctx.fillText("🪙 Win ₹1–₹5, Free Delivery, or +2 Stamps", w / 2, h / 2 + 14);
   }, [revealed, claimed]);
 
   useEffect(() => {
@@ -120,8 +120,8 @@ export function ScratchCard({ orderNumber, onClaimed }) {
         setClaimed(true);
         setRevealed(true);
         setRewardType(data.reward_type || "cashback");
-        setRewardTitle(data.title || "₹5 Cashback");
-        setAmountPaise(data.amount_paise || 500);
+        setRewardTitle(data.title || "");
+        setAmountPaise(data.amount_paise ?? 0);
         setCouponCode(data.coupon_code || "");
         setStamps(data.stamps || 0);
 

@@ -1,0 +1,46 @@
+.ice-confirm {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  min-height: 4.25rem;
+  margin-bottom: 1.5rem;
+  padding: .75rem 1rem;
+  border-radius: 1.5rem;
+  background: #3d2314;
+  color: #fff8ee;
+  font-weight: 750;
+}
+.ice-confirm__scene {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  animation: ice-scene 2s both;
+}
+.ice-confirm__truck, .ice-confirm__parcel { position: absolute; left: 50%; bottom: .8rem; }
+.ice-confirm__truck { color: #ffd2a6; animation: ice-drive 2s ease-in-out both; }
+.ice-confirm__parcel { color: #ff93aa; animation: ice-load 2s ease-in-out both; }
+.ice-confirm__road {
+  position: absolute;
+  left: 15%; right: 15%; bottom: .76rem; height: 2px;
+  background: repeating-linear-gradient(90deg, #e8cbb0 0 12px, transparent 12px 24px);
+  opacity: .48;
+}
+.ice-confirm__result { display: flex; align-items: center; gap: .6rem; animation: ice-confirmed .28s 1.75s both; }
+.ice-confirm__result svg { flex-shrink: 0; color: #b9edbb; }
+@keyframes ice-drive {
+  0% { transform: translateX(-50vw); }
+  32%, 60% { transform: translateX(-12px); }
+  100% { transform: translateX(50vw); }
+}
+@keyframes ice-load {
+  0%, 30% { transform: translate(-56px, -4px); opacity: 1; }
+  52%, 100% { transform: translate(-8px, -16px) scale(.6); opacity: 0; }
+}
+@keyframes ice-scene { 0%, 76% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes ice-confirmed { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .ice-confirm__scene { display: none; }
+  .ice-confirm__result { animation: none; }
+}

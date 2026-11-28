@@ -25,6 +25,7 @@ from core.notify import STATUS_LABELS, broadcaster, deliver_external, notify_ord
 from core.payments import PaymentService
 from core.pricing import build_quote, first_order_key, public_quote
 from core.referral import award_referral_bonus_if_eligible, reverse_referral_bonus_if_awarded
+from core.scratch_rewards import draw_scratch_reward
 from core.security import (
     audit, client_ip, create_session, get_optional_user, normalize_phone, rate_limit, require_user, user_out, validate_pincode,
 )
@@ -528,7 +529,7 @@ async def get_scratch_card(
     db: AsyncSession = Depends(get_db),
 ):
     """Check scratch card availability and reward status for an order."""
-    o = (await db.execute(select(Order).where(Order.order_number == number))).scalar_one_or_none()
+    o = (await db.execute(select(Order).where(Order.order_number == number).with_for_update())).scalar_one_or_none()
     if not o:
         raise HTTPException(status_code=404, detail="Order not found")
 
@@ -555,19 +556,7 @@ async def get_scratch_card(
     sc = bd.get("scratch_card")
     if not sc or not sc.get("reward_type"):
         # Pre-determine the scratch card reward when checked so the underlying card matches 100%
-        choices = [
-            ("cashback", 500, "₹5 Cashback"),
-            ("cashback", 600, "₹6 Cashback"),
-            ("cashback", 700, "₹7 Cashback"),
-            ("cashback", 800, "₹8 Cashback"),
-            ("cashback", 900, "₹9 Cashback"),
-            ("cashback", 1000, "₹10 Cashback"),
-            ("free_delivery", 3000, "Free Delivery on Next Order"),
-            ("loyalty_stamps", 2, "+2 Loyalty Stamps"),
-        ]
-        weights = [60, 8, 7, 5, 5, 5, 5, 5]
-        picked = random.choices(choices, weights=weights, k=1)[0]
-        reward_type, reward_val, reward_title = picked
+        reward_type, reward_val, reward_title = draw_scratch_reward()
         sc = {
             "eligible": True,
             "claimed": False,
@@ -601,7 +590,7 @@ async def claim_scratch_card(
     user: User = Depends(require_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """Claim scratch card mystery reward (₹5-₹10, Free Delivery, or +2 Loyalty Stamps)."""
+    """Claim scratch card mystery reward (₹1–₹5, Free Delivery, or +2 Loyalty Stamps)."""
     o = await get_owned_order(db, user, number, lock=True)
     if o.user_id != user.id and "admin" not in user.role_names:
         raise HTTPException(status_code=404, detail="Order not found")
@@ -635,19 +624,7 @@ async def claim_scratch_card(
         else:
             reward_val = 3000
     else:
-        choices = [
-            ("cashback", 500, "₹5 Cashback"),
-            ("cashback", 600, "₹6 Cashback"),
-            ("cashback", 700, "₹7 Cashback"),
-            ("cashback", 800, "₹8 Cashback"),
-            ("cashback", 900, "₹9 Cashback"),
-            ("cashback", 1000, "₹10 Cashback"),
-            ("free_delivery", 3000, "Free Delivery on Next Order"),
-            ("loyalty_stamps", 2, "+2 Loyalty Stamps"),
-        ]
-        weights = [60, 8, 7, 5, 5, 5, 5, 5]
-        picked = random.choices(choices, weights=weights, k=1)[0]
-        reward_type, reward_val, reward_title = picked
+        reward_type, reward_val, reward_title = draw_scratch_reward()
 
     coupon_code = None
     stamps_awarded = 0
