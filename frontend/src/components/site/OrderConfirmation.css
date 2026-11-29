@@ -71,3 +71,152 @@
 @media (prefers-reduced-motion: reduce) {
   .ice-confirm__paper { animation: none; }
 }
+
+/* Top-down loading animation on the verified receipt. All distances are relative to the centre of the lane. */
+.ice-run {
+  --trip: 4.3s;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  width: 15rem;
+  max-width: 100%;
+  height: 3.9rem;
+  flex: 0 0 auto;
+  margin-inline-start: auto;
+  border-radius: 2rem;
+  background: linear-gradient(155deg, #34584e, #213d35 58%, #1c362e);
+  box-shadow: inset 0 1px 3px #152e2955;
+}
+.ice-run__lane {
+  position: absolute;
+  inset: calc(50% - 1px) -24px auto;
+  height: 2px;
+  background: repeating-linear-gradient(90deg, #e2e9ce 0 7px, transparent 7px 24px);
+  animation: ice-lane var(--trip) linear both;
+}
+.ice-run__truck {
+  position: absolute;
+  z-index: 1;
+  left: 50%;
+  top: calc(50% - 18px);
+  width: 78px;
+  height: 36px;
+  filter: drop-shadow(1px 3px 2px #112a2399);
+  animation: ice-truck var(--trip) ease-in-out both;
+}
+.ice-run__cargo, .ice-run__cab {
+  position: absolute;
+  inset: 0 auto 0 0;
+  box-shadow: inset 0 1px 1px #ffffffe0, inset 0 -2px 2px #253d3440;
+}
+.ice-run__cargo {
+  width: 54px;
+  display: grid;
+  place-items: center;
+  border: 1px solid #c8c7b0;
+  border-radius: 3px;
+  background: linear-gradient(#fff9df, #fcf4d9 60%, #ddd9c0);
+  color: #396454;
+  font: 800 8px/1 ui-monospace, monospace;
+  letter-spacing: .055em;
+}
+.ice-run__cab {
+  left: 56px;
+  width: 22px;
+  border-radius: 3px 9px 9px 3px;
+  background: linear-gradient(#a0d9c2, #66ab90 60%, #478570);
+}
+.ice-run__cab i {
+  position: absolute;
+  inset: 4px 4px 4px 5px;
+  border-radius: 2px 6px 6px 2px;
+  background: linear-gradient(155deg, #314d4a 32%, #91afa8 34% 39%, #36524c 42% 61%, #859f96 62% 66%, #263f38 68%);
+}
+.ice-run__door {
+  position: absolute;
+  left: -16px;
+  width: 17px;
+  height: 2px;
+  border-radius: 2px;
+  background: #e9e4cb;
+  transform-origin: right center;
+  animation: ice-door var(--trip) ease both;
+}
+.ice-run__door--upper { top: 1px; --shut: -90deg; --open: 22deg; }
+.ice-run__door--lower { bottom: 1px; --shut: 90deg; --open: -22deg; }
+.ice-run__lights {
+  position: absolute;
+  top: 5px;
+  right: -1px;
+  width: 3px;
+  height: 5px;
+  background: #fff4ab;
+  border-radius: 1px;
+  box-shadow: 0 21px #fff4ab;
+}
+.ice-run__lights::after {
+  content: "";
+  position: absolute;
+  left: 2px;
+  top: -3px;
+  width: 16px;
+  height: 32px;
+  background: linear-gradient(90deg, #ffec939c, transparent);
+  clip-path: polygon(0 11%,100% 0,100% 32%,0 23%,0 76%,100% 65%,100% 100%,0 89%);
+  animation: ice-headlights var(--trip) both;
+}
+.ice-run__parcel {
+  position: absolute;
+  left: 50%;
+  top: calc(50% - 8px);
+  width: 17px;
+  height: 16px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, transparent 37%, #fff0c0 37% 57%, transparent 57%), linear-gradient(#ebc18b, #c29360);
+  box-shadow: inset 0 1px #f2d9b2, 0 2px 2px #182f2666;
+  animation: ice-parcel var(--trip) ease-in-out both;
+}
+.ice-run__finish {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .55rem;
+  color: #fff9e7;
+  font-size: .92rem;
+  font-weight: 650;
+  animation: ice-arrival var(--trip) both;
+}
+.ice-run__finish svg { color: #b8e6bc; }
+@keyframes ice-truck {
+  0% { transform: translateX(150px); }
+  22%, 57% { transform: translateX(-32px); }
+  66% { transform: translateX(-36px); }
+  87%, 100% { transform: translateX(150px); }
+}
+@keyframes ice-door {
+  0%, 20%, 55%, 100% { transform: rotate(var(--shut)); }
+  30%, 46% { transform: rotate(var(--open)); }
+}
+@keyframes ice-parcel {
+  0%, 15% { transform: translateX(-145px); }
+  30% { transform: translateX(-76px); }
+  46% { transform: translateX(-15px); opacity: 1; }
+  47%, 100% { transform: translateX(-15px); opacity: 0; }
+}
+@keyframes ice-headlights { 0%, 52% { opacity: 0; } 61%, 100% { opacity: 1; } }
+@keyframes ice-lane {
+  0%, 54% { opacity: 0; transform: translateX(0); }
+  65% { opacity: .6; } 85%, 100% { opacity: 0; transform: translateX(-48px); }
+}
+@keyframes ice-arrival { 0%, 83% { opacity: 0; } 100% { opacity: 1; } }
+
+@media (max-width: 47rem) {
+  .ice-confirm { display: grid; grid-template-columns: auto minmax(0, 1fr); row-gap: .65rem; }
+  .ice-run { grid-column: 1 / -1; justify-self: center; margin-inline: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ice-run__truck, .ice-run__parcel, .ice-run__lane { display: none; }
+  .ice-run *, .ice-run__lights::after { animation: none; }
+}

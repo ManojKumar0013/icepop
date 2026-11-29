@@ -44,6 +44,18 @@ export function OrderConfirmation({ order, justPlaced, lang }) {
         <h2>{lang === "te" ? "ఆర్డర్ నమోదైంది" : "Order placed"}</h2>
         <p>{lang === "te" ? "రసీదు" : "Receipt"} · {order.order_number}</p>
       </div>
+      <div className="ice-run" aria-hidden="true">
+        <div className="ice-run__lane" />
+        <div className="ice-run__parcel" />
+        <div className="ice-run__truck">
+          <i className="ice-run__door ice-run__door--upper" />
+          <i className="ice-run__door ice-run__door--lower" />
+          <span className="ice-run__cargo">ICEPOPS</span>
+          <span className="ice-run__cab"><i /></span>
+          <i className="ice-run__lights" />
+        </div>
+        <span className="ice-run__finish"><CheckCircle2 size={20} />{lang === "te" ? "ఆర్డర్ నమోదైంది" : "Order placed"}</span>
+      </div>
     </div>
   );
 }
