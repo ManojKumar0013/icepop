@@ -16,3 +16,10 @@ export async function placeCheckout(payload, userId) {
   sessionStorage.removeItem(key);
   return data;
 }
+
+export function checkoutDestination(order) {
+  const path = `/orders/${order.order_number}`;
+  return order.payment_method === "online" && order.payment_status !== "paid"
+    ? path + "/pay?start=1"
+    : path + "?placed=1";
+}

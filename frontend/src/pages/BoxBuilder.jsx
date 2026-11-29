@@ -1,4 +1,4 @@
-import { placeCheckout } from "@/lib/checkout";
+import { checkoutDestination, placeCheckout } from "@/lib/checkout";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
@@ -276,7 +276,7 @@ export default function BoxBuilder() {
 
       const order = await placeCheckout(orderPayload, user?.id);
       setShowCheckoutModal(false);
-      navigate(`/orders/${order.order_number}?placed=1${order.payment_status === "paid" ? "" : "&pay=1"}`, { replace: true });
+      navigate(checkoutDestination(order), { replace: true });
     } catch (err) {
       if (err.response?.status === 401) {
         toast.error(errMsg(err), { action: { label: "Log in", onClick: () => navigate("/login?next=/box-builder") } });

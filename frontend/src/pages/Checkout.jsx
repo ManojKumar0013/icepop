@@ -1,4 +1,4 @@
-import { placeCheckout } from "@/lib/checkout";
+import { checkoutDestination, placeCheckout } from "@/lib/checkout";
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { CheckCircle2, Gift, Loader2, Lock, ShieldCheck, Wallet } from "lucide-react";
@@ -140,14 +140,8 @@ export default function Checkout() {
       sessionStorage.removeItem("icepops_coupon");
       sessionStorage.removeItem("icepops_use_reward");
       localStorage.removeItem("icepops_referral");
-      toast.success(
-        effectiveMethod === "wallet"
-          ? "Paid with ICEPOPS Wallet! Order confirmed."
-          : effectiveMethod === "online"
-          ? "Order saved — complete your payment"
-          : "Order placed!"
-      );
-      navigate(`/orders/${data.order_number}?placed=1${effectiveMethod === "online" && data.payment_status !== "paid" ? "&pay=1" : ""}`, { replace: true });
+      if (effectiveMethod !== "online") toast.success(effectiveMethod === "wallet" ? "Paid with ICEPOPS Wallet!" : "Order placed!");
+      navigate(checkoutDestination(data), { replace: true });
     } catch (err) {
       setError(errMsg(err));
       setSubmitting(false);

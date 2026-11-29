@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { CheckCircle2, Package, Truck } from "lucide-react";
+import { CheckCircle2 } from "lucide-react";
+import { inr } from "../../lib/format";
 import "./OrderConfirmation.css";
 
 export function OrderConfirmation({ order, justPlaced, lang }) {
@@ -28,15 +29,21 @@ export function OrderConfirmation({ order, justPlaced, lang }) {
 
   return (
     <div role="status" className="ice-confirm" data-testid="verified-order-confirmation">
-      <div aria-hidden="true" className="ice-confirm__scene">
-        <span className="ice-confirm__road" />
-        <Package className="ice-confirm__parcel" size={20} />
-        <Truck className="ice-confirm__truck" size={48} strokeWidth={1.7} />
+      <div className="ice-confirm__printer" aria-hidden="true">
+        <div className="ice-confirm__machine"><i /></div>
+        <div className="ice-confirm__slot">
+          <div className="ice-confirm__paper">
+            <b>ICEPOPS</b>
+            <span>{order.order_number}</span>
+            <strong>{inr(order.total_paise)}</strong>
+          </div>
+        </div>
       </div>
-      <span className="ice-confirm__result">
-        <CheckCircle2 aria-hidden="true" size={24} />
-        {lang === "te" ? "చెల్లింపు విజయవంతం · ఆర్డర్ నమోదైంది" : "Payment verified · Order placed"}
-      </span>
+      <div className="ice-confirm__message">
+        <span className="ice-confirm__verified"><CheckCircle2 aria-hidden="true" size={17} />{lang === "te" ? "చెల్లింపు విజయవంతం" : "Payment verified"}</span>
+        <h2>{lang === "te" ? "ఆర్డర్ నమోదైంది" : "Order placed"}</h2>
+        <p>{lang === "te" ? "రసీదు" : "Receipt"} · {order.order_number}</p>
+      </div>
     </div>
   );
 }

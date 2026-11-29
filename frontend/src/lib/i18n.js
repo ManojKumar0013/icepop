@@ -1,4 +1,7 @@
 export const TE = {
+  "Resume payment": "చెల్లింపును కొనసాగించండి", "Confirming your payment": "మీ చెల్లింపును నిర్ధారిస్తున్నాము",
+  "Complete payment in Razorpay": "రేజర్‌పేలో చెల్లింపును పూర్తి చేయండి", "Opening secure checkout": "సురక్షిత చెల్లింపు పేజీ తెరుచుకుంటోంది",
+  "Updating your order": "మీ ఆర్డర్‌ను నవీకరిస్తున్నాము", "Your receipt will open automatically.": "మీ రసీదు స్వయంచాలకంగా తెరుచుకుంటుంది.",
   Home: "హోమ్", Menu: "మెనూ", Offers: "ఆఫర్లు", "Track order": "ఆర్డర్ ట్రాక్", "Visit us": "మమ్మల్ని సందర్శించండి",
   "Log in": "లాగిన్", "Log in / Sign up": "లాగిన్ / సైన్ అప్", "My account": "నా ఖాతా", "My orders": "నా ఆర్డర్లు", "Refer & earn": "రిఫర్ & సంపాదించండి",
   "Seller dashboard": "సెల్లర్ డాష్‌బోర్డ్", "Log out": "లాగ్ అవుట్",

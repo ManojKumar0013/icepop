@@ -90,6 +90,7 @@ function AppRouter() {
         <Route path="/cart" element={<Cart />} />
         <Route path="/checkout" element={<Checkout />} />
         <Route path="/orders" element={authed(<Orders />)} />
+        <Route path="/orders/:number/pay" element={<OrderDetail paymentStep />} />
         <Route path="/orders/:number" element={<OrderDetail />} />
         <Route path="/account" element={authed(<Account />)} />
         <Route path="/notifications" element={authed(<Notifications />)} />

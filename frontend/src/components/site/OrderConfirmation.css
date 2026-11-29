@@ -1,46 +1,73 @@
 .ice-confirm {
-  position: relative;
-  isolation: isolate;
-  display: grid;
-  place-items: center;
-  overflow: hidden;
-  min-height: 4.25rem;
+  display: flex;
+  align-items: center;
+  gap: clamp(1rem, 4vw, 2.75rem);
+  min-height: 9rem;
+  padding: 1.25rem clamp(1.1rem, 4vw, 3rem);
   margin-bottom: 1.5rem;
-  padding: .75rem 1rem;
+  border: 1px solid #d7e6d8;
   border-radius: 1.5rem;
-  background: #3d2314;
-  color: #fff8ee;
-  font-weight: 750;
+  color: #213c33;
+  background: radial-gradient(ellipse at 18% 0%, #fffaf0, transparent 58%), linear-gradient(110deg, #f3f1e4, #eaf4e9);
 }
-.ice-confirm__scene {
+.ice-confirm__printer {
+  position: relative;
+  width: clamp(6.7rem, 24vw, 8.5rem);
+  height: 7.1rem;
+  flex-shrink: 0;
+}
+.ice-confirm__machine {
   position: absolute;
-  inset: 0;
+  inset: .35rem 0 auto;
+  height: 2.8rem;
+  border: 1px solid #407367;
+  border-radius: .95rem .95rem .5rem .5rem;
+  background: linear-gradient(#b4d9c9 0%, #8bbbaa 37%, #68978a 40%, #548679 93%, #456f64);
+  box-shadow: inset 0 2px 2px #ddf3df, 0 .25rem .35rem #26463835;
+}
+.ice-confirm__machine i {
+  position: absolute;
+  width: .32rem; height: .32rem;
+  right: .7rem; top: .55rem;
+  border-radius: 50%;
+  background: #deffc0;
+  box-shadow: 0 0 4px #dbffb0;
+}
+.ice-confirm__slot {
+  position: absolute;
+  top: 2.1rem;
+  left: 9%; right: 9%; bottom: 0;
+  border-top: 4px solid #233f37;
   overflow: hidden;
-  animation: ice-scene 2s both;
+  filter: drop-shadow(0 3px 2px #51473622);
 }
-.ice-confirm__truck, .ice-confirm__parcel { position: absolute; left: 50%; bottom: .8rem; }
-.ice-confirm__truck { color: #ffd2a6; animation: ice-drive 2s ease-in-out both; }
-.ice-confirm__parcel { color: #ff93aa; animation: ice-load 2s ease-in-out both; }
-.ice-confirm__road {
-  position: absolute;
-  left: 15%; right: 15%; bottom: .76rem; height: 2px;
-  background: repeating-linear-gradient(90deg, #e8cbb0 0 12px, transparent 12px 24px);
-  opacity: .48;
+.ice-confirm__paper {
+  margin: 0 3%;
+  padding: .42rem .35rem .56rem;
+  display: grid;
+  text-align: center;
+  gap: .12rem;
+  font-family: ui-monospace, monospace;
+  line-height: 1.15;
+  color: #463e33;
+  background: linear-gradient(#c5c3b7, #f6f1e6 .5rem, #fffdf5 50%, #f5eee1);
+  clip-path: polygon(0 0,100% 0,100% 95%,95% 100%,90% 95%,85% 100%,80% 95%,75% 100%,70% 95%,65% 100%,60% 95%,55% 100%,50% 95%,45% 100%,40% 95%,35% 100%,30% 95%,25% 100%,20% 95%,15% 100%,10% 95%,5% 100%,0 95%);
+  animation: ice-print 1.65s .15s both;
 }
-.ice-confirm__result { display: flex; align-items: center; gap: .6rem; animation: ice-confirmed .28s 1.75s both; }
-.ice-confirm__result svg { flex-shrink: 0; color: #b9edbb; }
-@keyframes ice-drive {
-  0% { transform: translateX(-50vw); }
-  32%, 60% { transform: translateX(-12px); }
-  100% { transform: translateX(50vw); }
+.ice-confirm__paper b { font-size: .75rem; letter-spacing: .08em; }
+.ice-confirm__paper span { font-size: .56rem; }
+.ice-confirm__paper strong { border-top: 1px dashed #afaa9a; margin-top: .12rem; padding-top: .2rem; font-size: .82rem; }
+.ice-confirm__message h2 { margin: .2rem 0; font-family: var(--font-display, inherit); font-size: clamp(1.5rem, 4vw, 2.4rem); font-weight: 800; line-height: 1.1; }
+.ice-confirm__message p { font-size: .81rem; }
+.ice-confirm__verified { display: inline-flex; align-items: center; gap: .35rem; font-size: .82rem; font-weight: 650; color: #346149; }
+@keyframes ice-print {
+  0% { transform: translateY(-103%); }
+  33% { transform: translateY(-61%); }
+  42% { transform: translateY(-61%); }
+  69% { transform: translateY(-24%); }
+  75% { transform: translateY(-24%); }
+  100% { transform: translateY(0); }
 }
-@keyframes ice-load {
-  0%, 30% { transform: translate(-56px, -4px); opacity: 1; }
-  52%, 100% { transform: translate(-8px, -16px) scale(.6); opacity: 0; }
-}
-@keyframes ice-scene { 0%, 76% { opacity: 1; } 100% { opacity: 0; } }
-@keyframes ice-confirmed { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) {
-  .ice-confirm__scene { display: none; }
-  .ice-confirm__result { animation: none; }
+  .ice-confirm__paper { animation: none; }
 }

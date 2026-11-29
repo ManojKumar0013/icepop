@@ -1,6 +1,6 @@
 import { subscribeToOrders } from "@/lib/orderEvents";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
 import { ArrowLeft, Lock, PartyPopper, RefreshCw, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { api, errMsg } from "@/lib/api";
@@ -20,27 +20,30 @@ const METHOD_LABELS = { pay_on_delivery: "Pay on delivery", pay_at_pickup: "Pay 
 
 const toQuote = (o) => ({ ...o, lines: o.items, delivery_savings_paise: o.delivery_savings_paise || 0 });
 
-export default function OrderDetail() {
+export default function OrderDetail({ paymentStep = false }) {
   const { number } = useParams();
-  return <OrderView key={number} number={number} />;
+  return <OrderView key={number} number={number} paymentStep={paymentStep} />;
 }
 
-function OrderView({ number }) {
+function OrderView({ number, paymentStep }) {
   const [params, setParams] = useSearchParams();
   const [o, setO] = useState(undefined);
   const { lang, t } = useLang();
 
   const [availability, setAvailability] = useState("");
   const generation = useRef(0);
-  const updateOrder = (order) => {
+  const loading = useRef(null);
+  const updateOrder = useCallback((order) => {
     generation.current += 1;
     setO((previous) => ({ ...previous, ...order }));
     setAvailability("");
-  };
+  }, []);
   const load = useCallback(async () => {
+    if (loading.current === generation.current) return;
     const current = ++generation.current;
+    loading.current = current;
     try {
-      const { data } = await api.get(`/orders/${number}`);
+      const { data } = await api.get(`/orders/${number}`, { timeout: 20000 });
       if (current === generation.current) { setO(data); setAvailability(""); }
     } catch (error) {
       if (current !== generation.current) return;
@@ -48,6 +51,8 @@ function OrderView({ number }) {
       if (status === 404) { setO(null); setAvailability(""); }
       else if (status === 401 || status === 403) { setO(undefined); setAvailability("signin"); }
       else setAvailability("retry");
+    } finally {
+      if (loading.current === current) loading.current = null;
     }
   }, [number]);
   useEffect(() => {
@@ -56,9 +61,16 @@ function OrderView({ number }) {
     const stop = guest ? null : subscribeToOrders((event) => {
       if (event.order_number === number) load();
     });
-    const timer = setInterval(load, guest ? 8000 : 30000);
-    return () => { ++generation.current; clearInterval(timer); stop?.(); };
-  }, [load, number]);
+    const timer = setInterval(load, paymentStep ? 4500 : guest ? 8000 : 30000);
+    if (paymentStep) window.addEventListener("focus", load);
+    return () => { ++generation.current; clearInterval(timer); window.removeEventListener("focus", load); stop?.(); };
+  }, [load, number, paymentStep]);
+
+  useEffect(() => {
+    if (o && (o.payment_status === "paid" || ["cancelled", "refund_pending", "refunded"].includes(o.status))) {
+      sessionStorage.removeItem("icepops_verifying_" + number);
+    }
+  }, [o, number]);
 
   if (availability === "signin") return <div className="p-12 text-center"><Link className="underline" to={`/login?next=/orders/${number}`}>Sign in to view this order</Link></div>;
   if (o === undefined && availability !== "retry") return <PageLoader />;
@@ -76,6 +88,23 @@ function OrderView({ number }) {
       toast.error(errMsg(e));
     }
   };
+  const receiptPath = `/orders/${number}`;
+  const needsPayment = o.payment_method === "online" && o.payment_status !== "paid"
+    && !["cancelled", "refund_pending", "refunded"].includes(o.status);
+  if (paymentStep && !needsPayment) {
+    return <Navigate replace to={receiptPath + (o.payment_status === "paid" || o.payment_method !== "online" ? "?placed=1" : "")} />;
+  }
+  if (needsPayment && !paymentStep) {
+    return <Navigate replace to={receiptPath + "/pay" + (params.get("pay") === "1" ? "?start=1" : "")} />;
+  }
+  if (paymentStep) {
+    return <div className="mx-auto max-w-lg space-y-4 px-4 py-12" data-testid="order-payment-page">
+      {availability === "retry" && reconnect}
+      <PayOnline o={o} autoStart={params.get("start") === "1"} onChange={updateOrder} onCancel={cancel}
+        onAutoStart={() => setParams({}, { replace: true })} />
+    </div>;
+  }
+
   const lines = o.items.map((i, idx) => ({ ...i, variant_id: `${i.variant_id}-${idx}`, available: true, line_total_paise: i.line_total_paise + i.discount_paise }));
 
   return (
@@ -150,13 +179,6 @@ function OrderView({ number }) {
                 </a>
               )}
             </div>
-          )}
-          {o.payment_method === "online" && o.payment_status === "pending" && !["cancelled", "refund_pending", "refunded"].includes(o.status) && (
-            <PayOnline o={o} autoStart={params.get("pay") === "1"} onChange={updateOrder} onAutoStart={() => {
-              const next = new URLSearchParams(params);
-              next.delete("pay");
-              setParams(next, { replace: true });
-            }} />
           )}
           {(o.payment_method === "online" || o.payment_method === "wallet") && o.payment_status === "paid" && <PaidTick />}
           {!["cancelled", "refund_pending", "refunded"].includes(o.status) && o.payment_status === "paid" &&
