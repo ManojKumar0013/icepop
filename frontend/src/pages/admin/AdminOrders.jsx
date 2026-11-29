@@ -1,3 +1,4 @@
+import { subscribeToOrders } from "@/lib/orderEvents";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { MessageCircle, Printer, RefreshCw, Search } from "lucide-react";
 import { toast } from "sonner";
@@ -213,19 +214,12 @@ export default function AdminOrders() {
 
   useEffect(() => {
     load();
-    let es = null;
-    try {
-      const backendUrl = process.env.REACT_APP_BACKEND_URL || "";
-      es = new EventSource(`${backendUrl}/api/orders/events`, { withCredentials: true });
-      es.addEventListener("order_update", () => {
-        load();
-      });
-    } catch { /* SSE fallback */ }
+    const stop = subscribeToOrders((data) => { load(); });
 
     const t = setInterval(load, 25000);
     return () => {
       clearInterval(t);
-      if (es) es.close();
+      stop();
     };
   }, [load]);
 

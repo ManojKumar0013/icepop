@@ -88,9 +88,9 @@ function AppRouter() {
         <Route path="/referral" element={<ReferralPage />} />
         <Route path="/rider" element={<RequireRider><RiderPortal /></RequireRider>} />
         <Route path="/cart" element={<Cart />} />
-        <Route path="/checkout" element={authed(<Checkout />)} />
+        <Route path="/checkout" element={<Checkout />} />
         <Route path="/orders" element={authed(<Orders />)} />
-        <Route path="/orders/:number" element={authed(<OrderDetail />)} />
+        <Route path="/orders/:number" element={<OrderDetail />} />
         <Route path="/account" element={authed(<Account />)} />
         <Route path="/notifications" element={authed(<Notifications />)} />
         <Route path="/login" element={<Login />} />

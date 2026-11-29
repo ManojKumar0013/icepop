@@ -13,29 +13,30 @@ from core.messaging import ProviderNotConfigured, get_provider, order_params, re
 from core.store import get_settings, paise
 
 import asyncio
-from typing import Set
 
 logger = logging.getLogger(__name__)
 
 
 class OrderEventBroadcaster:
     def __init__(self):
-        self._subscribers: Set[asyncio.Queue] = set()
+        self._subscribers: dict[asyncio.Queue, int | None] = {}
 
-    def subscribe(self) -> asyncio.Queue:
+    def subscribe(self, owner_id: int | None) -> asyncio.Queue:
         q = asyncio.Queue(maxsize=100)
-        self._subscribers.add(q)
+        self._subscribers[q] = owner_id
         return q
 
     def unsubscribe(self, q: asyncio.Queue):
-        self._subscribers.discard(q)
+        self._subscribers.pop(q, None)
 
     async def broadcast(self, data: dict):
-        for q in list(self._subscribers):
+        for q, owner_id in list(self._subscribers.items()):
+            if owner_id is not None and owner_id != data["user_id"]:
+                continue
             try:
                 q.put_nowait(data)
             except asyncio.QueueFull:
-                self._subscribers.discard(q)
+                self._subscribers.pop(q, None)
 
 
 broadcaster = OrderEventBroadcaster()

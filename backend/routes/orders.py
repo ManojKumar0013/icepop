@@ -6,10 +6,10 @@ import secrets
 from datetime import datetime, timezone
 from typing import Optional
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import Field, field_validator, model_validator
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import flag_modified
@@ -27,7 +27,7 @@ from core.pricing import build_quote, first_order_key, public_quote
 from core.referral import award_referral_bonus_if_eligible, reverse_referral_bonus_if_awarded
 from core.scratch_rewards import draw_scratch_reward
 from core.security import (
-    audit, client_ip, create_session, get_optional_user, normalize_phone, rate_limit, require_user, user_out, validate_pincode,
+    audit, client_ip, sha256, get_optional_user, normalize_phone, rate_limit, require_user, validate_pincode,
 )
 from core.store import get_settings, validate_order_time
 from routes.cart import QuoteIn
@@ -136,46 +136,38 @@ def _order_number() -> str:
 
 
 @router.post("")
-async def place_order(body: OrderIn, background: BackgroundTasks, response: Response, request: Request,
+async def place_order(body: OrderIn, background: BackgroundTasks, request: Request,
                       user: Optional[User] = Depends(get_optional_user),
                       db: AsyncSession = Depends(get_db)):
-    auth_token = None
-    if not user:
-        clean_phone = body.customer_phone.replace("+", "").replace("-", "").replace(" ", "")
-        user = None
-        if body.customer_email and body.customer_email.strip():
-            user = (await db.execute(select(User).where(User.email == body.customer_email.strip().lower()))).scalar_one_or_none()
-        if not user:
-            user = (await db.execute(select(User).where(User.phone == body.customer_phone))).scalar_one_or_none()
-        if not user and clean_phone != body.customer_phone:
-            user = (await db.execute(select(User).where(User.phone == clean_phone))).scalar_one_or_none()
-        target_email = body.customer_email.strip().lower() if body.customer_email and body.customer_email.strip() else f"{clean_phone}@customer.icepops.in"
-        if not user:
-            customer_role = (await db.execute(select(Role).where(Role.name == "customer"))).scalar_one_or_none()
-            user = User(
-                name=body.customer_name.strip(),
-                email=target_email,
-                phone=body.customer_phone,
-                roles=[customer_role] if customer_role else [],
-                is_active=True,
-            )
-            db.add(user)
-            await db.flush()
-        elif body.customer_email and body.customer_email.strip() and user.email != body.customer_email.strip().lower():
-            email_taken = (await db.execute(select(User.id).where(User.email == body.customer_email.strip().lower()))).first()
-            if not email_taken and user.email.endswith("@customer.icepops.in"):
-                user.email = body.customer_email.strip().lower()
-        auth_token = await create_session(db, user, response)
-
-    existing = (await db.execute(select(Order).where(Order.idempotency_key == body.idempotency_key))).scalar_one_or_none()
+    token = request.headers.get("X-Guest-Order-Token", "")
+    if token and not re.fullmatch(r"[a-f0-9]{64}", token):
+        raise HTTPException(status_code=400, detail="Invalid guest receipt")
+    existing = await db.scalar(select(Order).where(Order.idempotency_key == body.idempotency_key))
     if existing:
-        if existing.user_id != user.id:
+        if not ((user and existing.user_id == user.id) or
+                (token and existing.guest_token_hash and secrets.compare_digest(existing.guest_token_hash, sha256(token)))):
             raise HTTPException(status_code=409, detail="Duplicate request")
-        res = order_out(existing, await load_history(db, existing.id))
-        if auth_token:
-            res["token"] = auth_token
-            res["user"] = user_out(user, token=auth_token)
-        return res
+        return order_out(existing, await load_history(db, existing.id))
+    guest_hash = None
+    if not user:
+        if not token:
+            raise HTTPException(status_code=401, detail="Refresh checkout or log in to place this order.")
+        rate_limit(f"guest-order:{client_ip(request)}", 30, 600)
+        email = (body.customer_email or "").strip().lower()
+        collision = await db.scalar(select(User.id).where(
+            (User.phone == body.customer_phone) | (User.email == email)).limit(1))
+        if collision:
+            raise HTTPException(status_code=401, detail="Please log in to use these contact details.")
+        role = await db.scalar(select(Role).where(Role.name == "customer"))
+        user = User(name=body.customer_name, phone=body.customer_phone,
+                    email=f"{secrets.token_hex(16)}@customer.icepops.in", roles=[role] if role else [])
+        db.add(user)
+        try:
+            await db.flush()
+        except IntegrityError:
+            await db.rollback()
+            raise HTTPException(status_code=409, detail="Please retry the order or log in.")
+        guest_hash = sha256(token)
     time_error = await validate_order_time(db, body.preferred_time)
     if time_error:
         raise HTTPException(status_code=400, detail=time_error)
@@ -236,7 +228,7 @@ async def place_order(body: OrderIn, background: BackgroundTasks, response: Resp
     delivery_otp = f"{secrets.randbelow(9000) + 1000}" if delivery else None
     cust_email = (body.customer_email.strip().lower() if body.customer_email and body.customer_email.strip() else None) or user.email
     order = Order(
-        order_number=_order_number(), user_id=user.id, idempotency_key=body.idempotency_key,
+        order_number=_order_number(), guest_token_hash=guest_hash, user_id=user.id, idempotency_key=body.idempotency_key,
         status="pending_confirmation", fulfilment_type=body.fulfilment_type,
         customer_name=body.customer_name.strip(), customer_phone=body.customer_phone, customer_email=cust_email,
         address_line1=body.address_line1 if delivery else None, address_line2=body.address_line2 if delivery else None,
@@ -332,9 +324,6 @@ async def place_order(body: OrderIn, background: BackgroundTasks, response: Resp
     order = (await db.execute(select(Order).where(Order.id == order.id)
                               .execution_options(populate_existing=True))).scalar_one()
     res = order_out(order, await load_history(db, order.id))
-    if auth_token:
-        res["token"] = auth_token
-        res["user"] = user_out(user, token=auth_token)
     return res
 
 
@@ -345,14 +334,15 @@ async def my_orders(user: User = Depends(require_user), db: AsyncSession = Depen
 
 
 @router.get("/events")
-async def order_events(request: Request):
+async def order_events(request: Request, user: User = Depends(require_user)):
     """Server-Sent Events (SSE) stream for real-time order updates to customers & admin."""
     async def event_generator():
-        q = broadcaster.subscribe()
+        q = broadcaster.subscribe(None if "admin" in user.role_names else user.id)
         try:
             # Immediate connection acknowledgement
             yield f"event: connected\ndata: {json.dumps({'time': datetime.now(timezone.utc).isoformat()})}\n\n"
-            while True:
+            deadline = asyncio.get_running_loop().time() + 60
+            while asyncio.get_running_loop().time() < deadline:
                 if await request.is_disconnected():
                     break
                 try:
@@ -375,6 +365,24 @@ async def order_events(request: Request):
     )
 
 
+async def order_actor(request: Request, user: Optional[User] = Depends(get_optional_user),
+                      db: AsyncSession = Depends(get_db)) -> User:
+    token = request.headers.get("X-Guest-Order-Token", "")
+    if re.fullmatch(r"[a-f0-9]{64}", token):
+        number = request.path_params.get("number")
+        if not number and request.method == "POST":
+            payload = await request.json()
+            number = payload.get("order_number") if isinstance(payload, dict) else None
+        if isinstance(number, str):
+            guest = await db.scalar(select(User).join(Order, Order.user_id == User.id).where(
+                Order.order_number == number, Order.guest_token_hash == sha256(token)))
+            if guest:
+                return guest
+    if user:
+        return user
+    raise HTTPException(status_code=401, detail="Please log in or view this order in the checkout tab.")
+
+
 async def get_owned_order(db, user: User, number: str, lock=False) -> Order:
     stmt = select(Order).where(Order.order_number == number)
     if lock:
@@ -386,7 +394,7 @@ async def get_owned_order(db, user: User, number: str, lock=False) -> Order:
 
 
 @router.get("/{number}")
-async def order_detail(number: str, user: User = Depends(require_user), db: AsyncSession = Depends(get_db)):
+async def order_detail(number: str, user: User = Depends(order_actor), db: AsyncSession = Depends(get_db)):
     o = await get_owned_order(db, user, number)
     out = order_out(o, await load_history(db, o.id))
     r = (await db.execute(select(Review).where(Review.order_id == o.id))).scalar_one_or_none()
@@ -467,7 +475,9 @@ async def release_order_resources(db: AsyncSession, order: Order, actor_id: int)
         flag_modified(order, "pricing_breakdown")
 
     # If the customer spent wallet balance on this order, refund the spent wallet balance back
-    wallet_deducted = bd.get("wallet_deducted_paise", 0)
+    recorded_debits = await db.scalar(select(func.sum(Payment.amount_paise)).where(
+        Payment.order_id == order.id, Payment.provider == "wallet", Payment.status == "paid"))
+    wallet_deducted = max(bd.get("wallet_deducted_paise", 0), recorded_debits or 0)
     if wallet_deducted > 0 and not bd.get("wallet_refunded"):
         target_user_id = order.user_id
         user_record = (await db.execute(select(User).where(User.id == target_user_id).with_for_update())).scalar_one_or_none()
@@ -501,7 +511,7 @@ async def release_order_resources(db: AsyncSession, order: Order, actor_id: int)
 
 @router.post("/{number}/cancel")
 async def cancel_my_order(number: str, request: Request, background: BackgroundTasks,
-                          user: User = Depends(require_user), db: AsyncSession = Depends(get_db)):
+                          user: User = Depends(order_actor), db: AsyncSession = Depends(get_db)):
     o = await get_owned_order(db, user, number, lock=True)
     if o.user_id != user.id:
         raise HTTPException(status_code=404, detail="Order not found")
@@ -523,16 +533,20 @@ async def cancel_my_order(number: str, request: Request, background: BackgroundT
     return order_out(o, await load_history(db, o.id))
 
 
+def scratch_eligible(o: Order) -> bool:
+    if o.status in ("cancelled", "refund_pending", "refunded") or o.payment_status != "paid":
+        return False
+    return o.payment_method in ("wallet", "online") or o.status == "delivered"
+
+
 @router.get("/{number}/scratch-card")
 async def get_scratch_card(
     number: str,
-    user: Optional[User] = Depends(get_optional_user),
+    user: User = Depends(order_actor),
     db: AsyncSession = Depends(get_db),
 ):
     """Check scratch card availability and reward status for an order."""
-    o = (await db.execute(select(Order).where(Order.order_number == number).with_for_update())).scalar_one_or_none()
-    if not o:
-        raise HTTPException(status_code=404, detail="Order not found")
+    o = await get_owned_order(db, user, number, lock=True)
 
     if o.status in ("cancelled", "refund_pending", "refunded"):
         bd = dict(o.pricing_breakdown or {})
@@ -549,9 +563,8 @@ async def get_scratch_card(
             }
         return {"eligible": False, "reason": "Scratch cards are not available for cancelled orders."}
 
-    is_paid = o.payment_status == "paid" or o.status not in ("cancelled", "refund_pending", "refunded")
-    if not is_paid:
-        return {"eligible": False, "reason": "Order must be confirmed or paid to unlock scratch card"}
+    if not scratch_eligible(o):
+        return {"eligible": False, "reason": "Available after payment or completed cash handoff."}
 
     bd = dict(o.pricing_breakdown or {})
     sc = bd.get("scratch_card")
@@ -588,7 +601,7 @@ async def get_scratch_card(
 async def claim_scratch_card(
     number: str,
     request: Request,
-    user: User = Depends(require_user),
+    user: User = Depends(order_actor),
     db: AsyncSession = Depends(get_db),
 ):
     """Claim scratch card mystery reward (₹1–₹5, Free Delivery, or +2 Loyalty Stamps)."""
@@ -613,6 +626,9 @@ async def claim_scratch_card(
             "stamps": sc.get("stamps", 0),
             "message": f"You already claimed {sc.get('title', 'reward')} for this order!",
         }
+
+    if not scratch_eligible(o):
+        raise HTTPException(status_code=409, detail="Reward is pending payment or handoff.")
 
     # Use the pre-determined reward from the scratch card so the outcome never changes mid-scratch
     if sc and sc.get("reward_type"):

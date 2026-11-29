@@ -200,7 +200,7 @@ const FeatureShowcase = () => (
         <span className="text-3xl mb-3 block">❄️</span>
         <span className="inline-block text-[11px] font-bold uppercase tracking-wider text-sky-700 bg-white/80 px-2.5 py-0.5 rounded-full mb-2">Sub-Zero Chiller Box</span>
         <h3 className="font-display text-xl font-extrabold text-choco group-hover:text-strawberry transition-colors">Custom Box Builder</h3>
-        <p className="mt-2 text-xs text-choco/70 leading-relaxed">Mix & match 6 or 12 handcrafted popsicles in an insulated chiller box with instant Razorpay test checkout.</p>
+        <p className="mt-2 text-xs text-choco/70 leading-relaxed">Mix & match 6 or 12 handcrafted popsicles in an insulated chiller box with Razorpay checkout.</p>
         <span className="mt-4 inline-flex items-center gap-1.5 text-xs font-bold text-sky-700">Build Your Box 🎁 →</span>
       </Link>
       <Link to="/giftcards" className="group rounded-3xl bg-gradient-to-br from-amber-50 via-orange-100/40 to-white p-7 border border-amber-200/50 shadow-sm hover:shadow-md transition-all">
@@ -250,7 +250,7 @@ const BoxBuilderBanner = () => (
           Craft Your Own Mix & Match Box 🎁
         </h2>
         <p className="text-sm text-cream/80">
-          Pick any 6 or 12 ice pops into a sub-zero insulated chiller pack. Delivered icy-cold with real-world Razorpay Test Mode checkout and post-payment scratch cards!
+          Pick any 6 or 12 ice pops into a sub-zero insulated chiller pack. Delivered icy-cold with Razorpay checkout and post-payment scratch cards!
         </p>
       </div>
       <Link

@@ -1,7 +1,7 @@
 import asyncio
 import logging
 import os
-import secrets
+import re
 
 import razorpay
 from fastapi import HTTPException
@@ -21,91 +21,16 @@ def rzp_keys() -> tuple[str, str | None]:
     return key_id, key_secret
 
 
-def is_simulation_mode() -> bool:
-    _, secret = rzp_keys()
-    return not secret or secret.startswith("YOUR_")
-
-
 def online_ready() -> bool:
-    key_id, _ = rzp_keys()
-    return bool(key_id)
-
-
-class SimulatedRazorpayClient:
-    """Mock/Sandbox client when Key ID is available but Secret has not been provided yet."""
-    class OrderMock:
-        @staticmethod
-        def create(data):
-            order_id = f"order_test_{secrets.token_hex(7)}"
-            return {
-                "id": order_id,
-                "amount": data.get("amount"),
-                "currency": data.get("currency", "INR"),
-                "receipt": data.get("receipt"),
-                "status": "created",
-            }
-
-    class PaymentMock:
-        @staticmethod
-        def fetch(payment_id):
-            return {
-                "id": payment_id,
-                "status": "captured",
-                "amount": 0,
-                "currency": "INR",
-                "method": "upi",
-                "bank": "HDFC",
-                "wallet": None,
-                "card": None,
-                "vpa": "test@razorpay",
-            }
-
-        @staticmethod
-        def capture(payment_id, amount, options=None):
-            return {
-                "id": payment_id,
-                "status": "captured",
-                "amount": amount,
-                "currency": "INR",
-                "method": "upi",
-            }
-
-        @staticmethod
-        def refund(payment_id, options=None):
-            return {
-                "id": f"rfnd_test_{secrets.token_hex(6)}",
-                "payment_id": payment_id,
-                "amount": (options or {}).get("amount", 0),
-                "status": "processed",
-            }
-
-    class UtilityMock:
-        @staticmethod
-        def verify_payment_signature(params):
-            logger.info("Simulated Razorpay signature verification passed.")
-            return True
-
-        @staticmethod
-        def verify_webhook_signature(body, signature, secret):
-            return True
-
-    def __init__(self):
-        self.order = self.OrderMock()
-        self.payment = self.PaymentMock()
-        self.utility = self.UtilityMock()
+    key_id, secret = rzp_keys()
+    return bool(re.fullmatch(r"rzp_(test|live)_[A-Za-z0-9]+", key_id) and secret
+                and not secret.upper().startswith(("YOUR_", "REPLACE", "PLACEHOLDER")))
 
 
 def rzp():
-    key_id, key_secret = rzp_keys()
-    if not key_id:
-        raise HTTPException(
-            status_code=503,
-            detail="Online payment isn't available right now. Please choose pay on delivery or pickup."
-        )
-    if is_simulation_mode():
-        logger.info("Using Razorpay Sandbox Simulation with Key ID %s", key_id)
-        return SimulatedRazorpayClient()
-    return razorpay.Client(auth=(key_id, key_secret))
+    if not online_ready():
+        raise HTTPException(status_code=503, detail="Online payment is unavailable. Please choose an offline method.")
+    return razorpay.Client(auth=rzp_keys())
 
 
 async def rzp_call(fn, *args):
@@ -147,14 +72,19 @@ class PaymentService:
         payment.details = {**(payment.details or {}), "collected_by_admin": admin_id, "note": note or ""}
 
     @staticmethod
+    def validate_capture(payment: Payment, rp: dict) -> None:
+        if (rp.get("status") != "captured" or rp.get("currency") != "INR"
+                or rp.get("order_id") != payment.provider_order_id
+                or rp.get("amount") != payment.amount_paise or not rp.get("id")):
+            raise HTTPException(status_code=400, detail="Payment details do not match this order.")
+
+    @staticmethod
     def apply_captured(order: Order, payment: Payment, rp: dict) -> bool:
-        """Mark a verified, captured Razorpay payment as paid. Returns False if already recorded."""
-        if payment.status == "paid" and payment.provider_payment_id == rp["id"]:
+        PaymentService.validate_capture(payment, rp)
+        if payment.provider_payment_id == rp["id"]:
             return False
-        # If in simulation mode, amount or order_id might be mock-aligned
-        if not is_simulation_mode():
-            if rp.get("order_id") != payment.provider_order_id or int(rp.get("amount", 0)) != payment.amount_paise:
-                raise HTTPException(status_code=400, detail="Payment details don't match this order.")
+        if payment.provider_payment_id or payment.status in ("paid", "refunded"):
+            raise HTTPException(status_code=409, detail="A different payment was already recorded.")
         payment.provider, payment.status, payment.provider_payment_id = "razorpay", "paid", rp["id"]
         payment.method = rp.get("method") or "online"
         payment.details = {**(payment.details or {}), "rzp_method": rp.get("method"), "bank": rp.get("bank"),

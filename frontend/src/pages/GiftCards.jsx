@@ -213,11 +213,6 @@ export default function GiftCards() {
               razorpay_order_id: resp.razorpay_order_id,
               razorpay_payment_id: resp.razorpay_payment_id,
               razorpay_signature: resp.razorpay_signature,
-              amount_paise,
-              sender_name: senderName.trim(),
-              recipient_name: recipientName.trim(),
-              recipient_phone: recipientPhone.trim() || undefined,
-              message: message.trim() || undefined,
             });
             toast.dismiss("gc-verify");
             setIssuedCard(card);

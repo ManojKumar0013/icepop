@@ -25,7 +25,7 @@ export const PaidTick = () => {
   );
 };
 
-export const PayOnline = ({ o, autoStart, onChange }) => {
+export const PayOnline = ({ o, autoStart, onChange, onAutoStart }) => {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(o.payment_error || "");
   const [walletBalance, setWalletBalance] = useState(0);
@@ -66,8 +66,8 @@ export const PayOnline = ({ o, autoStart, onChange }) => {
   }, [o.order_number, onChange]);
 
   useEffect(() => {
-    if (autoStart && !started.current) { started.current = true; pay(); }
-  }, [autoStart, pay]);
+    if (autoStart && !started.current) { started.current = true; onAutoStart(); pay(); }
+  }, [autoStart, onAutoStart, pay]);
 
   const switchTo = async () => {
     const method = o.fulfilment_type === "delivery" ? "pay_on_delivery" : "pay_at_pickup";
@@ -90,7 +90,7 @@ export const PayOnline = ({ o, autoStart, onChange }) => {
           <span className="flex items-center gap-1"><Landmark className="h-4 w-4" />Netbanking</span>
         </p>
       </div>
-      {failed && <p data-testid="pay-online-error" className="rounded-2xl bg-mango/15 px-4 py-3 text-sm font-semibold">{t("Payment didn't go through")} — {failed.replace(/^Payment didn't go through\.?\s*/, "") || "please try again."} {t("No money was taken for this attempt.")}</p>}
+      {failed && <p data-testid="pay-online-error" className="rounded-2xl bg-mango/15 px-4 py-3 text-sm font-semibold">{t("Payment didn't go through")} — {failed.replace(/^Payment didn't go through\.?\s*/, "") || "please try again."} {t("If your bank shows a debit, refresh the order before retrying.")}</p>}
       
       {walletBalance >= o.total_paise && (
         <button
@@ -116,7 +116,7 @@ export const PayOnline = ({ o, autoStart, onChange }) => {
       )}
 
       <button data-testid="pay-online-button" onClick={pay} disabled={busy} className="flex w-full items-center justify-center gap-2 rounded-full bg-strawberry py-4 font-bold text-white transition-transform hover:-translate-y-0.5 disabled:opacity-60">
-        {busy && <Loader2 className="h-4 w-4 animate-spin" />}{failed ? t("Try again") : t("Pay")} {inr(o.total_paise)} {t("via Razorpay")}
+        {busy && <Loader2 className="h-4 w-4 animate-spin" />}{t("Resume payment")} {inr(o.total_paise)} {t("via Razorpay")}
       </button>
       <button data-testid="pay-online-switch" onClick={switchTo} className="w-full text-center text-sm font-bold text-choco underline-offset-4 hover:underline">
         {t(o.fulfilment_type === "delivery" ? "Pay on delivery instead" : "Pay at pickup instead")}

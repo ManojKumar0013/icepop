@@ -262,6 +262,7 @@ class Order(Timestamped, Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     order_number: Mapped[str] = mapped_column(String(20), unique=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    guest_token_hash: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     idempotency_key: Mapped[str] = mapped_column(String(64), unique=True)
     status: Mapped[str] = mapped_column(String(30), index=True)
     fulfilment_type: Mapped[str] = mapped_column(String(20))
@@ -514,3 +515,12 @@ class GiftCard(Timestamped, Base):
     amount_paise: Mapped[int] = mapped_column(Integer)
     balance_paise: Mapped[int] = mapped_column(Integer)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class GiftCardPurchase(Base):
+    __tablename__ = "gift_card_purchases"
+    provider_order_id: Mapped[str] = mapped_column(String(100), primary_key=True)
+    amount_paise: Mapped[int] = mapped_column(Integer)
+    recipient: Mapped[dict] = mapped_column(JSONType)
+    provider_payment_id: Mapped[Optional[str]] = mapped_column(String(100), unique=True)
+    gift_card_id: Mapped[Optional[int]] = mapped_column(ForeignKey("gift_cards.id"), unique=True)

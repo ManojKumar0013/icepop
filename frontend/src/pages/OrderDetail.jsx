@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { subscribeToOrders } from "@/lib/orderEvents";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { ArrowLeft, Lock, PartyPopper, RefreshCw, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
@@ -21,43 +22,55 @@ const toQuote = (o) => ({ ...o, lines: o.items, delivery_savings_paise: o.delive
 
 export default function OrderDetail() {
   const { number } = useParams();
-  const [params] = useSearchParams();
+  return <OrderView key={number} number={number} />;
+}
+
+function OrderView({ number }) {
+  const [params, setParams] = useSearchParams();
   const [o, setO] = useState(undefined);
   const { lang, t } = useLang();
 
-  const load = useCallback(() => api.get(`/orders/${number}`).then(({ data }) => setO(data)).catch(() => setO(null)), [number]);
+  const [availability, setAvailability] = useState("");
+  const generation = useRef(0);
+  const updateOrder = (order) => {
+    generation.current += 1;
+    setO((previous) => ({ ...previous, ...order }));
+    setAvailability("");
+  };
+  const load = useCallback(async () => {
+    const current = ++generation.current;
+    try {
+      const { data } = await api.get(`/orders/${number}`);
+      if (current === generation.current) { setO(data); setAvailability(""); }
+    } catch (error) {
+      if (current !== generation.current) return;
+      const status = error.response?.status;
+      if (status === 404) { setO(null); setAvailability(""); }
+      else if (status === 401 || status === 403) { setO(undefined); setAvailability("signin"); }
+      else setAvailability("retry");
+    }
+  }, [number]);
   useEffect(() => {
     load();
-    let es = null;
-    try {
-      const rawUrl = process.env.REACT_APP_BACKEND_URL || "";
-      const backendUrl = rawUrl.replace("://localhost:", "://127.0.0.1:").replace("://localhost/", "://127.0.0.1/");
-      es = new EventSource(`${backendUrl}/api/orders/events`, { withCredentials: true });
-      es.addEventListener("order_update", (e) => {
-        try {
-          const data = JSON.parse(e.data);
-          if (data.order_number === number) {
-            load();
-          }
-        } catch { /* parse error */ }
-      });
-    } catch { /* SSE unsupported */ }
-
-    const t = setInterval(load, 30000);
-    return () => {
-      clearInterval(t);
-      if (es) es.close();
-    };
+    const guest = sessionStorage.getItem("icepops_receipt_" + number);
+    const stop = guest ? null : subscribeToOrders((event) => {
+      if (event.order_number === number) load();
+    });
+    const timer = setInterval(load, guest ? 8000 : 30000);
+    return () => { ++generation.current; clearInterval(timer); stop?.(); };
   }, [load, number]);
 
-  if (o === undefined) return <PageLoader />;
+  if (availability === "signin") return <div className="p-12 text-center"><Link className="underline" to={`/login?next=/orders/${number}`}>Sign in to view this order</Link></div>;
+  if (o === undefined && availability !== "retry") return <PageLoader />;
   if (o === null) return <div className="p-16 text-center" data-testid="order-not-found">Order not found.</div>;
+  const reconnect = <div role="status" className="rounded-xl bg-mango/20 p-3">Reconnecting to your order… <button onClick={load} className="underline">Retry now</button></div>;
+  if (o === undefined) return reconnect;
 
   const cancel = async () => {
     if (!window.confirm(t("Cancel this order?"))) return;
     try {
       const { data } = await api.post(`/orders/${number}/cancel`);
-      setO(data);
+      updateOrder(data);
       toast.success("Order cancelled");
     } catch (e) {
       toast.error(errMsg(e));
@@ -67,6 +80,7 @@ export default function OrderDetail() {
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-10 sm:px-6 lg:px-8" data-testid="order-detail-page">
+      {availability === "retry" && reconnect}
       <Link to="/orders" className="mb-6 inline-flex items-center gap-2 text-sm font-semibold hover:text-strawberry"><ArrowLeft className="h-4 w-4" />My orders</Link>
       {o.order_number === number && (
         <OrderConfirmation key={number} lang={lang} order={o} justPlaced={params.get("placed") === "1"} />
@@ -138,10 +152,15 @@ export default function OrderDetail() {
             </div>
           )}
           {o.payment_method === "online" && o.payment_status === "pending" && !["cancelled", "refund_pending", "refunded"].includes(o.status) && (
-            <PayOnline o={o} autoStart={params.get("pay") === "1"} onChange={(d) => setO((prev) => ({ ...prev, ...d }))} />
+            <PayOnline o={o} autoStart={params.get("pay") === "1"} onChange={updateOrder} onAutoStart={() => {
+              const next = new URLSearchParams(params);
+              next.delete("pay");
+              setParams(next, { replace: true });
+            }} />
           )}
           {(o.payment_method === "online" || o.payment_method === "wallet") && o.payment_status === "paid" && <PaidTick />}
-          {!["cancelled", "refund_pending", "refunded"].includes(o.status) && (
+          {!["cancelled", "refund_pending", "refunded"].includes(o.status) && o.payment_status === "paid" &&
+            (["online", "wallet"].includes(o.payment_method) || o.status === "delivered") && (
             <ScratchCard orderNumber={o.order_number} onClaimed={() => load()} />
           )}
           <RateOrder o={o} onDone={setO} />

@@ -37,14 +37,10 @@ CSRF_EXEMPT = {"/api/payments/razorpay/webhook"}
 
 @app.middleware("http")
 async def security_middleware(request: Request, call_next):
-    origin = request.headers.get("origin")
     # CSRF: browsers can't add custom headers cross-site without a CORS preflight we don't allow.
     if (request.method in UNSAFE and request.url.path.startswith("/api") and request.url.path not in CSRF_EXEMPT
             and request.headers.get(CSRF_HEADER) != "1"):
         res = JSONResponse({"detail": "Missing security header"}, status_code=403)
-        if origin:
-            res.headers["Access-Control-Allow-Origin"] = origin
-            res.headers["Access-Control-Allow-Credentials"] = "true"
         return res
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
@@ -52,17 +48,13 @@ async def security_middleware(request: Request, call_next):
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     if request.url.path.startswith("/api") and not request.url.path.startswith("/api/files/"):
         response.headers["Cache-Control"] = "no-store"
-    if origin and "Access-Control-Allow-Origin" not in response.headers:
-        response.headers["Access-Control-Allow-Origin"] = origin
-        response.headers["Access-Control-Allow-Credentials"] = "true"
     return response
 
 
 app.add_middleware(
     CORSMiddleware,
     allow_credentials=True,
-    allow_origins=list(set(CORS_ORIGINS + ["http://localhost:3000", "http://127.0.0.1:3000", "http://localhost:8000", "http://127.0.0.1:8000"])),
-    allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+)(:\d+)?$",
+    allow_origins=CORS_ORIGINS,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -71,10 +63,6 @@ app.add_middleware(
 @app.exception_handler(StarletteHTTPException)
 async def http_exception_handler(request: Request, exc: StarletteHTTPException):
     res = JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
-    origin = request.headers.get("origin")
-    if origin:
-        res.headers["Access-Control-Allow-Origin"] = origin
-        res.headers["Access-Control-Allow-Credentials"] = "true"
     return res
 
 
@@ -93,10 +81,6 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
             messages.append(msg)
     clean_detail = ", ".join(messages)
     res = JSONResponse(status_code=400, content={"detail": clean_detail})
-    origin = request.headers.get("origin")
-    if origin:
-        res.headers["Access-Control-Allow-Origin"] = origin
-        res.headers["Access-Control-Allow-Credentials"] = "true"
     return res
 
 

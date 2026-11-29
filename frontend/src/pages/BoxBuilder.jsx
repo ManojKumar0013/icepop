@@ -1,3 +1,4 @@
+import { placeCheckout } from "@/lib/checkout";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
@@ -33,17 +34,6 @@ import { useStore } from "@/context/StoreContext";
 import { PageLoader } from "@/components/site/Guards";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
-const SCRIPT_URL = "https://checkout.razorpay.com/v1/checkout.js";
-const loadRazorpayScript = () =>
-  new Promise((resolve, reject) => {
-    if (window.Razorpay) return resolve();
-    const s = document.createElement("script");
-    s.src = SCRIPT_URL;
-    s.onload = resolve;
-    s.onerror = () => reject(new Error("Failed to load Razorpay SDK"));
-    document.body.appendChild(s);
-  });
-
 const BOX_PRESETS = [
   {
     id: 6,
@@ -66,7 +56,7 @@ const BOX_PRESETS = [
 export default function BoxBuilder() {
   const navigate = useNavigate();
   const { addMany } = useCart();
-  const { user, setUser } = useAuth();
+  const { user } = useAuth();
   const store = useStore();
 
   const [boxSize, setBoxSize] = useState(6);
@@ -282,83 +272,17 @@ export default function BoxBuilder() {
         payment_method: "online",
         tip_paise: fulfilment === "delivery" ? riderTipPaise : 0,
         referral_code: localStorage.getItem("icepops_referral") || null,
-        idempotency_key: `box-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`,
       };
 
-      // 2. Submit order to backend
-      const { data: orderData } = await api.post("/orders", orderPayload);
-
-      // Save token if guest session was generated
-      if (orderData.token) {
-        localStorage.setItem("icepops_token", orderData.token);
-      }
-      if (orderData.user && setUser) {
-        setUser(orderData.user);
-      }
-
-      // 3. Load Razorpay script
-      await loadRazorpayScript();
-
-      // 4. Create Razorpay Test Order via backend
-      const { data: rzpData } = await api.post("/payments/razorpay/order", {
-        order_number: orderData.order_number,
-      });
-
-      // 5. Launch Razorpay Test Mode Modal
-      const rzpInstance = new window.Razorpay({
-        key: rzpData.key_id,
-        order_id: rzpData.razorpay_order_id,
-        amount: rzpData.amount,
-        currency: rzpData.currency || "INR",
-        name: rzpData.name || "ICEPOPS Parlour",
-        description: `Custom ${boxSize}-Pack Box (${selectedPops.length} Ice Pops)`,
-        prefill: {
-          name: contact.name,
-          contact: `+91${contact.phone.replace(/\D/g, "").slice(-10)}`,
-          email: contact.email || undefined,
-        },
-        theme: { color: "#3D2314" },
-        handler: async (paymentResponse) => {
-          try {
-            // Verify payment
-            await api.post("/payments/razorpay/verify", {
-              order_number: orderData.order_number,
-              razorpay_order_id: paymentResponse.razorpay_order_id,
-              razorpay_payment_id: paymentResponse.razorpay_payment_id,
-              razorpay_signature: paymentResponse.razorpay_signature,
-            });
-
-            toast.success("Payment Received! Box Order Confirmed 🚀", {
-              description: "Scratch your post-payment reward card to reveal instant cashback!",
-            });
-
-            setShowCheckoutModal(false);
-            navigate(`/orders/${orderData.order_number}?placed=1`);
-          } catch (verifyErr) {
-            toast.error(errMsg(verifyErr));
-            navigate(`/orders/${orderData.order_number}?placed=1&pay=1`);
-          } finally {
-            setSubmittingOrder(false);
-          }
-        },
-        modal: {
-          ondismiss: () => {
-            setSubmittingOrder(false);
-            toast.info("Payment window closed. You can complete payment on the order confirmation page.");
-            setShowCheckoutModal(false);
-            navigate(`/orders/${orderData.order_number}?placed=1&pay=1`);
-          },
-        },
-      });
-
-      rzpInstance.on("payment.failed", (failResp) => {
-        setSubmittingOrder(false);
-        toast.error(failResp?.error?.description || "Payment failed. Please try again.");
-      });
-
-      rzpInstance.open();
+      const order = await placeCheckout(orderPayload, user?.id);
+      setShowCheckoutModal(false);
+      navigate(`/orders/${order.order_number}?placed=1${order.payment_status === "paid" ? "" : "&pay=1"}`, { replace: true });
     } catch (err) {
-      toast.error(errMsg(err));
+      if (err.response?.status === 401) {
+        toast.error(errMsg(err), { action: { label: "Log in", onClick: () => navigate("/login?next=/box-builder") } });
+      } else {
+        toast.error(errMsg(err));
+      }
       setSubmittingOrder(false);
     }
   };
@@ -593,11 +517,11 @@ export default function BoxBuilder() {
               <button
                 type="button"
                 onClick={handleStartExpressCheckout}
-                disabled={!isFull}
+                disabled={!isFull || !store?.online_payments_ready}
                 className="w-full flex items-center justify-center gap-2 rounded-2xl bg-strawberry py-3.5 px-4 font-display font-extrabold text-white shadow-md hover:bg-strawberry/90 active:scale-[0.99] disabled:opacity-50 disabled:pointer-events-none transition-all"
               >
                 <Zap className="h-4 w-4 fill-white" />
-                <span>Express Checkout (Razorpay Test Mode ⚡)</span>
+                <span>{store?.online_payments_ready ? "Express checkout" : "Online checkout unavailable"}</span>
               </button>
 
               <button
@@ -767,7 +691,7 @@ export default function BoxBuilder() {
                   1-Click Express Checkout
                 </DialogTitle>
                 <p className="text-xs text-muted-foreground">
-                  Secured with Razorpay Test Mode Simulator (UPI, Card, Netbanking)
+                  Secured with Razorpay (UPI, Card, Netbanking)
                 </p>
               </div>
             </div>
@@ -940,7 +864,7 @@ export default function BoxBuilder() {
             <div className="rounded-2xl bg-sky-50 border border-sky-200/80 p-3 text-xs text-sky-900 flex items-center gap-2">
               <CreditCard className="h-4 w-4 shrink-0 text-sky-700" />
               <span>
-                Razorpay Test Mode is active. You can simulate instant UPI, Card or Netbanking approval with 1 click.
+                You can resume payment from your order page if the payment window closes.
               </span>
             </div>
 
@@ -953,7 +877,7 @@ export default function BoxBuilder() {
               <Zap className="h-4 w-4 fill-cream" />
               <span>
                 {submittingOrder
-                  ? "Launching Razorpay Test Checkout..."
+                  ? "Saving your order…"
                   : "Review final amount in Razorpay"}
               </span>
             </button>

@@ -1,3 +1,4 @@
+import { subscribeToOrders } from "@/lib/orderEvents";
 import { useEffect, useState, useCallback } from "react";
 import { Clock, CheckCircle2, Bike, Store, Volume2, VolumeX, RefreshCw, AlertCircle, Sparkles } from "lucide-react";
 import { toast } from "sonner";
@@ -71,29 +72,19 @@ export default function AdminKDS() {
     const interval = setInterval(loadOrders, 10000);
 
     // Listen to real-time SSE stream
-    const sse = new EventSource("/api/orders/events");
-    sse.onmessage = (event) => {
-      try {
-        const payload = JSON.parse(event.data);
-        if (payload?.event === "placed" || payload?.event === "status_changed") {
-          loadOrders();
-          if (soundEnabled) playDing();
-          toast.info(`Kitchen Update: Order #${payload.order_number}`);
-        }
-      } catch {
-        // ignore
-      }
-    };
-
+    const stop = subscribeToOrders((event) => {
+      loadOrders();
+      if (event.event === "placed" && soundEnabled) playDing();
+    });
     return () => {
       clearInterval(interval);
-      sse.close();
+      stop();
     };
   }, [loadOrders, soundEnabled]);
 
   const updateStatus = async (orderNumber, nextStatus, note = "") => {
     try {
-      await api.patch(`/admin/orders/${orderNumber}/status`, { status: nextStatus, note });
+      await api.post(`/admin/orders/${orderNumber}/status`, { status: nextStatus, note });
       toast.success(`Order #${orderNumber} moved to ${nextStatus.replace(/_/g, " ")}`);
       loadOrders();
     } catch (err) {

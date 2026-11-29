@@ -224,9 +224,9 @@ export default function Cart() {
           <div className={`rounded-2xl border border-border bg-white p-5 shadow-sm transition-opacity ${loading ? "opacity-60" : ""}`}><PriceSummary q={q} fulfilment={fulfilment} /></div>
           {q.errors.filter((e) => !e.includes("PIN")).map((e) => <p key={e} className="text-xs font-semibold text-strawberry" data-testid="cart-error">{e}</p>)}
           <button data-testid="cart-checkout-button" disabled={q.lines.length === 0 || q.lines.some((l) => !l.available)}
-            onClick={() => navigate(user ? `/checkout?f=${fulfilment}` : `/login?next=${encodeURIComponent(`/checkout?f=${fulfilment}`)}`)}
+            onClick={() => navigate(`/checkout?f=${fulfilment}`)}
             className="w-full rounded-full bg-strawberry py-3.5 font-bold text-white shadow-md transition-transform hover:-translate-y-0.5 disabled:opacity-50">
-            {user ? <T s="Proceed to checkout" /> : <T s="Log in to checkout" />}
+            <T s="Proceed to checkout" />
           </button>
           <WhatsAppCartButton q={q} fulfilment={fulfilment} />
         </aside>

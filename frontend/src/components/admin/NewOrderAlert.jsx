@@ -1,3 +1,4 @@
+import { subscribeToOrders } from "@/lib/orderEvents";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Bell, BellOff } from "lucide-react";
@@ -51,19 +52,7 @@ export const NewOrderAlert = () => {
     };
 
     // Real-time Server-Sent Events (instant push)
-    let es = null;
-    try {
-      const backendUrl = process.env.REACT_APP_BACKEND_URL || "";
-      es = new EventSource(`${backendUrl}/api/orders/events`, { withCredentials: true });
-      es.addEventListener("order_update", (e) => {
-        try {
-          const data = JSON.parse(e.data);
-          if (data.event === "placed") {
-            handleNewOrder(data);
-          }
-        } catch { /* parse error */ }
-      });
-    } catch { /* SSE unsupported */ }
+    const stop = subscribeToOrders((data) => { if (data.event === "placed") handleNewOrder(data); });
 
     // Backup polling check (30s)
     const check = () => api.get("/admin/orders", { params: { status: "pending_confirmation", limit: 50 } }).then(({ data }) => {
@@ -77,7 +66,7 @@ export const NewOrderAlert = () => {
     const t = setInterval(check, 30000);
     return () => {
       clearInterval(t);
-      if (es) es.close();
+      stop();
     };
   }, [nav]);
 

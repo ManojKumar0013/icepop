@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { placeCheckout } from "@/lib/checkout";
+import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { CheckCircle2, Gift, Loader2, Lock, ShieldCheck, Wallet } from "lucide-react";
 import { toast } from "sonner";
-import { api, errMsg, newKey } from "@/lib/api";
+import { api, errMsg } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import { useCart } from "@/context/CartContext";
 import { useStore } from "@/context/StoreContext";
@@ -29,7 +30,7 @@ const Section = ({ n, title, children }) => (
 const EMPTY = { address_line1: "", address_line2: "", area: "", city: "", pincode: "", delivery_instructions: "" };
 
 export default function Checkout() {
-  const { user, setUser } = useAuth();
+  const { user } = useAuth();
   const { items, clear } = useCart();
   const store = useStore();
   const navigate = useNavigate();
@@ -52,7 +53,6 @@ export default function Checkout() {
   const [useWallet, setUseWallet] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
-  const idem = useRef(newKey());
   const coupon = sessionStorage.getItem("icepops_coupon") || "";
   const [tipPaise, setTipPaise] = useState(0);
   const [isCustomTip, setIsCustomTip] = useState(false);
@@ -124,25 +124,18 @@ export default function Checkout() {
     setSubmitting(true);
     try {
       const effectiveMethod = payableTotal === 0 ? "wallet" : payment;
-      const { data } = await api.post("/orders", {
+      const data = await placeCheckout({
         items, coupon_code: coupon || null, fulfilment_type: fulfilment, ...contact,
         ...(fulfilment === "delivery" ? addr : { delivery_instructions: addr.delivery_instructions, pincode: null }),
         preferred_time: timing === "later" ? `${when}:00+05:30` : null,
         payment_method: effectiveMethod,
         use_wallet: useWallet || effectiveMethod === "wallet",
         save_address: fulfilment === "delivery" && saveAddress,
-        idempotency_key: idem.current,
         expected_total_paise: payableTotal > 0 ? payableTotal : q.total_paise,
         use_loyalty_reward: useReward,
         tip_paise: tipPaise,
         referral_code: referral || null,
-      });
-      if (data.token) {
-        localStorage.setItem("icepops_token", data.token);
-      }
-      if (data.user && setUser) {
-        setUser(data.user);
-      }
+      }, user?.id);
       clear();
       sessionStorage.removeItem("icepops_coupon");
       sessionStorage.removeItem("icepops_use_reward");

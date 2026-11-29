@@ -57,12 +57,11 @@ GOOGLE_CLIENT_SECRET = (os.environ.get("GOOGLE_CLIENT_SECRET") or "").strip()
 
 def validate_production_config() -> None:
     """Fail fast with a clear message when a production deployment is missing required secrets."""
+    if not RAZORPAY_KEY_ID or not RAZORPAY_KEY_SECRET:
+        logger.warning("Razorpay credentials are incomplete; online checkout is disabled.")
     if not IS_PRODUCTION:
-        if not RAZORPAY_KEY_ID or not RAZORPAY_KEY_SECRET:
-            logger.warning("RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET are not set - online payments run in simulation mode.")
         return
-    missing = [name for name, value in (("RAZORPAY_KEY_ID", RAZORPAY_KEY_ID), ("RAZORPAY_KEY_SECRET", RAZORPAY_KEY_SECRET),
-                                        ("DATABASE_URL", os.environ.get("DATABASE_URL")), ("ADMIN_EMAIL", os.environ.get("ADMIN_EMAIL")),
+    missing = [name for name, value in (("DATABASE_URL", os.environ.get("DATABASE_URL")), ("ADMIN_EMAIL", os.environ.get("ADMIN_EMAIL")),
                                         ("ADMIN_PASSWORD", os.environ.get("ADMIN_PASSWORD"))) if not value]
     if missing:
         raise RuntimeError(

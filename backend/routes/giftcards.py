@@ -9,7 +9,7 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.db import get_db
-from core.models import AuditLog, GiftCard, Order, Payment, User
+from core.models import AuditLog, GiftCard, GiftCardPurchase, Order, Payment, User
 from core.payments import rzp, rzp_call, rzp_keys
 from core.referral import find_referrer
 from core.security import audit, client_ip, get_optional_user, require_user
@@ -31,12 +31,6 @@ class GiftCardVerifyIn(BaseModel):
     razorpay_order_id: str = Field(max_length=100)
     razorpay_payment_id: str = Field(max_length=100)
     razorpay_signature: str = Field(max_length=200)
-    amount_paise: int = Field(ge=10000, le=1000000)
-    sender_name: str = Field(min_length=2, max_length=80)
-    recipient_name: str = Field(min_length=2, max_length=80)
-    recipient_phone: Optional[str] = Field(None, max_length=15)
-    recipient_email: Optional[str] = Field(None, max_length=255)
-    message: Optional[str] = Field(None, max_length=300)
 
 
 class GiftCardRedeemIn(BaseModel):
@@ -85,6 +79,9 @@ async def create_giftcard_order(
             },
         },
     )
+    db.add(GiftCardPurchase(provider_order_id=ro["id"], amount_paise=body.amount_paise,
+                            recipient=body.model_dump(exclude={"amount_paise"})))
+    await db.commit()
     s = await get_settings(db)
     return {
         "key_id": rzp_keys()[0],
@@ -125,50 +122,57 @@ async def verify_giftcard_payment(
             + body.razorpay_payment_id,
         )
 
+    purchase = await db.scalar(select(GiftCardPurchase).where(
+        GiftCardPurchase.provider_order_id == body.razorpay_order_id).with_for_update())
+    if purchase is None:
+        # Historical issued vouchers can be recovered with their verified payment signature.
+        record = await db.scalar(select(AuditLog).where(AuditLog.action == "giftcard_purchased",
+            AuditLog.details["razorpay_payment_id"].as_string() == body.razorpay_payment_id
+        ).order_by(AuditLog.id).limit(1))
+        card = await db.scalar(select(GiftCard).where(GiftCard.code == record.entity_id)) if record else None
+        if card:
+            return issued_voucher(card)
+        raise HTTPException(status_code=409, detail="Please keep this older payment reference for shop review.")
     rp = await rzp_call(client.payment.fetch, body.razorpay_payment_id)
+    if rp.get("id") != body.razorpay_payment_id:
+        raise HTTPException(status_code=400, detail="Unexpected payment reference.")
+    validate_voucher_payment(purchase, rp)
     if rp.get("status") == "authorized":
-        rp = await rzp_call(client.payment.capture, rp["id"], rp["amount"], {"currency": "INR"})
+        rp = await rzp_call(client.payment.capture, rp["id"], purchase.amount_paise, {"currency": "INR"})
+    return await issue_purchase(db, purchase, rp, user, client_ip(request))
+
+
+def validate_voucher_payment(purchase, rp):
+    if (not rp.get("id") or rp.get("currency") != "INR" or rp.get("order_id") != purchase.provider_order_id
+            or rp.get("amount") != purchase.amount_paise):
+        raise HTTPException(status_code=400, detail="Payment details do not match the voucher purchase.")
+
+
+async def issue_purchase(db, purchase, rp, user=None, ip="razorpay"):
+    """Caller locks the purchase row before issuing from either signed confirmation path."""
+    validate_voucher_payment(purchase, rp)
     if rp.get("status") != "captured":
-        raise HTTPException(status_code=400, detail="Payment is not complete yet.")
-
-    code = f"POPS-{secrets.token_hex(3).upper()}"
-    card = GiftCard(
-        code=code,
-        sender_name=body.sender_name.strip(),
-        recipient_name=body.recipient_name.strip(),
-        recipient_phone=body.recipient_phone.strip() if body.recipient_phone else None,
-        recipient_email=body.recipient_email.strip() if body.recipient_email else None,
-        message=body.message.strip() if body.message else None,
-        amount_paise=body.amount_paise,
-        balance_paise=body.amount_paise,
-        is_active=True,
-    )
+        raise HTTPException(status_code=409, detail="Payment capture is pending.")
+    if purchase.gift_card_id:
+        if purchase.provider_payment_id != rp["id"]:
+            raise HTTPException(status_code=409, detail="A different payment was already recorded.")
+        return issued_voucher(await db.get(GiftCard, purchase.gift_card_id))
+    card = GiftCard(code=f"POPS-{secrets.token_hex(8).upper()}", **purchase.recipient,
+                    amount_paise=purchase.amount_paise, balance_paise=purchase.amount_paise, is_active=True)
     db.add(card)
-    audit(
-        db,
-        user,
-        "giftcard_purchased",
-        "gift_card",
-        code,
-        {
-            "amount_paise": body.amount_paise,
-            "razorpay_payment_id": body.razorpay_payment_id,
-            "sender_name": body.sender_name,
-            "recipient_name": body.recipient_name,
-        },
-        client_ip(request),
-    )
+    await db.flush()
+    purchase.gift_card_id, purchase.provider_payment_id = card.id, rp["id"]
+    audit(db, user, "giftcard_purchased", "gift_card", card.code, {
+        "amount_paise": purchase.amount_paise, "razorpay_payment_id": rp["id"],
+        "sender_name": card.sender_name, "recipient_name": card.recipient_name}, ip)
     await db.commit()
-    await db.refresh(card)
+    return issued_voucher(card)
 
-    return {
-        "ok": True,
-        "code": card.code,
-        "amount_paise": card.amount_paise,
-        "recipient_name": card.recipient_name,
-        "sender_name": card.sender_name,
-        "message": f"Payment successful! Gift voucher for ₹{card.amount_paise // 100} has been created. Share code {card.code} with {card.recipient_name}.",
-    }
+
+def issued_voucher(card):
+    return {"ok": True, "code": card.code, "amount_paise": card.amount_paise,
+            "recipient_name": card.recipient_name, "sender_name": card.sender_name,
+            "message": f"Gift voucher ready for {card.recipient_name}."}
 
 
 @router.post("/purchase")
